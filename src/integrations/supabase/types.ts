@@ -970,6 +970,8 @@ export type Database = {
           refunded_amount: number | null
           repaid_amount: number
           repayment_of_transaction_id: string | null
+          savings_goal_direction: string | null
+          savings_goal_id: string | null
           special_budget_id: string | null
           transaction_date: string
           transfer_fee: number | null
@@ -997,6 +999,8 @@ export type Database = {
           refunded_amount?: number | null
           repaid_amount?: number
           repayment_of_transaction_id?: string | null
+          savings_goal_direction?: string | null
+          savings_goal_id?: string | null
           special_budget_id?: string | null
           transaction_date?: string
           transfer_fee?: number | null
@@ -1023,6 +1027,8 @@ export type Database = {
           refunded_amount?: number | null
           repaid_amount?: number
           repayment_of_transaction_id?: string | null
+          savings_goal_direction?: string | null
+          savings_goal_id?: string | null
           special_budget_id?: string | null
           transaction_date?: string
           transfer_fee?: number | null
@@ -1073,6 +1079,13 @@ export type Database = {
             columns: ["repayment_of_transaction_id"]
             isOneToOne: false
             referencedRelation: "transactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transactions_savings_goal_id_fkey"
+            columns: ["savings_goal_id"]
+            isOneToOne: false
+            referencedRelation: "savings_goals"
             referencedColumns: ["id"]
           },
           {
