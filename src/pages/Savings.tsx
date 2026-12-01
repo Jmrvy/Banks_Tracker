@@ -851,6 +851,41 @@ const Savings = () => {
                       </div>
                     )}
 
+                    {/* Transactions linked to the goal: money put aside and money used */}
+                    {(() => {
+                      const linked = transactions
+                        .filter((tx) => tx.savings_goal_id === goal.id)
+                        .sort((x, y) => y.transaction_date.localeCompare(x.transaction_date));
+                      if (linked.length === 0) return null;
+                      const saved = linked.filter((tx) => tx.savings_goal_direction !== 'out').reduce((acc, tx) => acc + Math.abs(tx.amount), 0);
+                      const used = linked.filter((tx) => tx.savings_goal_direction === 'out').reduce((acc, tx) => acc + Math.abs(tx.amount), 0);
+                      return (
+                        <div className="mt-4 text-[12px]">
+                          <div className="flex justify-between gap-2 text-fg-mute mb-1.5">
+                            <span className={cn(isPrivacyMode && 'ft-priv')}>
+                              {t('savings.linkedSaved', { defaultValue: 'Put aside: {{amount}}', amount: formatCurrency(saved) })}
+                            </span>
+                            <span className={cn(isPrivacyMode && 'ft-priv')}>
+                              {t('savings.linkedUsed', { defaultValue: 'Used: {{amount}}', amount: formatCurrency(used) })}
+                            </span>
+                          </div>
+                          <ul className="ft-card ft-card-sunk p-0 overflow-hidden max-h-44 overflow-y-auto">
+                            {linked.map((tx) => (
+                              <li key={tx.id} className="flex items-center justify-between gap-2 px-[13px] py-[7px] border-t border-line-soft first:border-t-0">
+                                <span className="truncate">
+                                  <span className="text-fg-dim mr-2">{format(parseLocalDate(tx.transaction_date), 'dd/MM/yy', { locale: dateLocale })}</span>
+                                  {tx.description}
+                                </span>
+                                <b className={cn('font-mono font-medium shrink-0', tx.savings_goal_direction === 'out' ? 'text-warn' : 'text-pos', isPrivacyMode && 'ft-priv')}>
+                                  {tx.savings_goal_direction === 'out' ? '−' : '+'}{formatCurrency(Math.abs(tx.amount))}
+                                </b>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })()}
+
                     {/* Linked special budget */}
                     <div className="flex items-center justify-between gap-2 text-[11px] text-fg-dim border-t border-line-soft mt-4 pt-3">
                       <span className="inline-flex items-center gap-1.5 truncate">

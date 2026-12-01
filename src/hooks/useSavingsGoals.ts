@@ -38,8 +38,8 @@ export const useSavingsGoals = () => {
       return data as SavingsGoal[];
     },
     enabled: !!user,
-    staleTime: 5 * 60 * 1000, // 5 minutes before data is considered stale
-    refetchOnWindowFocus: false,
+    // Linked transactions change current_amount server-side, so always refetch on mount.
+    staleTime: 0,
   });
 
   const createGoal = useMutation({

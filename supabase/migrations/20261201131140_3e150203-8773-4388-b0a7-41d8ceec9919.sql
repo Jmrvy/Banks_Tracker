@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.sync_savings_goal_amount() FROM PUBLIC, anon, authenticated;

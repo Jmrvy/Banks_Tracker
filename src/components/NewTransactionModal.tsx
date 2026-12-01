@@ -1,3 +1,4 @@
+import { SavingsGoalLinkField } from '@/components/SavingsGoalLinkField';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -50,6 +51,8 @@ export const NewTransactionModal = ({ open, onOpenChange, defaultType = 'expense
     to_account_id: '',
     category_id: '',
     special_budget_id: '',
+    savings_goal_id: '',
+    savings_goal_direction: 'in' as 'in' | 'out',
     transfer_fee: '',
     transaction_date: new Date().toISOString().split('T')[0],
     value_date: new Date().toISOString().split('T')[0],
@@ -67,6 +70,8 @@ export const NewTransactionModal = ({ open, onOpenChange, defaultType = 'expense
       to_account_id: '',
       category_id: '',
       special_budget_id: '',
+      savings_goal_id: '',
+      savings_goal_direction: 'in',
       transfer_fee: '',
       transaction_date: new Date().toISOString().split('T')[0],
       value_date: new Date().toISOString().split('T')[0],
@@ -139,6 +144,8 @@ export const NewTransactionModal = ({ open, onOpenChange, defaultType = 'expense
         account_id: formData.account_id,
         category_id: formData.category_id || undefined,
         special_budget_id: formData.special_budget_id || null,
+        savings_goal_id: formData.savings_goal_id || null,
+        savings_goal_direction: formData.savings_goal_id ? formData.savings_goal_direction : null,
         transaction_date: formData.transaction_date,
         value_date: formData.value_date,
         include_in_stats: formData.include_in_stats,
@@ -476,6 +483,16 @@ export const NewTransactionModal = ({ open, onOpenChange, defaultType = 'expense
                 </p>
               </div>
             </div>
+          )}
+
+          {formData.type !== 'transfer' && (
+            <SavingsGoalLinkField
+              goalId={formData.savings_goal_id}
+              direction={formData.savings_goal_direction}
+              onChange={(goalId, direction) =>
+                setFormData((prev) => ({ ...prev, savings_goal_id: goalId, savings_goal_direction: direction }))
+              }
+            />
           )}
 
           {/* Special budget link (expenses only). Tagging a tx here moves

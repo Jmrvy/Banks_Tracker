@@ -1,4 +1,6 @@
+import { SavingsGoalLinkField } from '@/components/SavingsGoalLinkField';
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { FormScaffold } from '@/components/ui/form-scaffold';
@@ -40,6 +42,8 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
     account_id: '',
     category_id: '',
     special_budget_id: '',
+    savings_goal_id: '',
+    savings_goal_direction: 'in' as 'in' | 'out',
     transaction_date: '',
     value_date: '',
     transfer_to_account_id: '',
@@ -48,6 +52,7 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
     offsets_category: false
   });
   const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
 
   // Update form data when transaction changes
   useEffect(() => {
@@ -72,6 +77,8 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
         account_id: transaction.account_id,
         category_id: transaction.category?.id || '',
         special_budget_id: transaction.special_budget_id ?? '',
+        savings_goal_id: transaction.savings_goal_id ?? '',
+        savings_goal_direction: (transaction.savings_goal_direction ?? (transaction.type === 'income' ? 'out' : 'in')) as 'in' | 'out',
         transaction_date: transaction.transaction_date,
         value_date: transaction.value_date || transaction.transaction_date,
         transfer_to_account_id: transaction.transfer_to_account_id || '',
@@ -132,6 +139,8 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
       account_id: '',
       category_id: '',
       special_budget_id: '',
+      savings_goal_id: '',
+      savings_goal_direction: 'in',
       transaction_date: '',
       value_date: '',
       transfer_to_account_id: '',
@@ -190,6 +199,8 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
         ? (formData.offsets_category ? formData.category_id || null : null)
         : (formData.category_id || null),
       special_budget_id: formData.type === 'expense' ? (formData.special_budget_id || null) : null,
+      savings_goal_id: formData.savings_goal_id || null,
+      savings_goal_direction: formData.savings_goal_id ? formData.savings_goal_direction : null,
       transaction_date: formData.transaction_date,
       value_date: formData.value_date,
       include_in_stats: formData.include_in_stats,
@@ -223,6 +234,8 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
         description: t('transactions.updateSuccess'),
       });
 
+      // A goal link moves the goal's saved amount server-side.
+      queryClient.invalidateQueries({ queryKey: ['savings-goals'] });
       resetForm();
       onOpenChange(false);
       setLoading(false);
@@ -447,6 +460,14 @@ export function EditTransactionModal({ open, onOpenChange, transaction }: EditTr
               </div>
             </div>
           )}
+
+          <SavingsGoalLinkField
+            goalId={formData.savings_goal_id}
+            direction={formData.savings_goal_direction}
+            onChange={(goalId, direction) =>
+              setFormData((prev) => ({ ...prev, savings_goal_id: goalId, savings_goal_direction: direction }))
+            }
+          />
 
           {/* Special budget link (expenses only). */}
           {formData.type === 'expense' && activeSpecialBudgets.length > 0 && (
