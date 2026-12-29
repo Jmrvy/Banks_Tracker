@@ -1,3 +1,5 @@
+import { budgetForPeriod, rulesForCategory, type CategoryBudgetRule } from '@/lib/categoryBudgets';
+import { useCategoryBudgetPeriods } from '@/hooks/useCategoryBudgetPeriods';
 import { useMemo } from "react";
 import { useFinancialData, type Transaction, type RecurringTransaction } from "@/hooks/useFinancialData";
 import { useIncomeAnalysis, IncomeCategory } from "@/hooks/useIncomeAnalysis";
@@ -181,7 +183,8 @@ function budgetMultiplierFor(period: { from: Date; to: Date }): number {
 function buildCategoryChartData(
   txs: Transaction[],
   categories: { id: string; name: string; color: string; budget?: number | null }[],
-  budgetMultiplier: number,
+  period: { from: Date; to: Date },
+  rules: CategoryBudgetRule[],
 ): CategoryData[] {
   const acc: Record<string, { name: string; spent: number; budget: number; color: string }> = {};
   const meta = new Map(categories.map((c) => [c.id, c]));
@@ -195,7 +198,7 @@ function buildCategoryChartData(
       acc[categoryId] = {
         name: cat?.name || t.category?.name || "Non catégorisé",
         spent: 0,
-        budget: Number(cat?.budget || 0) * budgetMultiplier,
+        budget: cat ? (budgetForPeriod(cat.budget ?? null, rulesForCategory(rules, cat.id), period.from, period.to) ?? 0) : 0,
         color: cat?.color || t.category?.color || "#6b7280",
       };
     }
@@ -203,11 +206,11 @@ function buildCategoryChartData(
   }
 
   for (const category of categories) {
-    if (category.budget && category.budget > 0 && !acc[category.id]) {
+    if ((budgetForPeriod(category.budget ?? null, rulesForCategory(rules, category.id), period.from, period.to) ?? 0) > 0 && !acc[category.id]) {
       acc[category.id] = {
         name: category.name,
         spent: 0,
-        budget: Number(category.budget) * budgetMultiplier,
+        budget: budgetForPeriod(category.budget ?? null, rulesForCategory(rules, category.id), period.from, period.to) ?? 0,
         color: category.color,
       };
     }
@@ -234,6 +237,7 @@ export const useReportsData = (
   scheduledDebtPaymentInfos?: ScheduledDebtPaymentInfo[],
   debtPaymentInfos?: DebtPaymentInfo[],
 ) => {
+  const { rules: budgetRules } = useCategoryBudgetPeriods();
   const skipHeavy = options?.skipHeavyComputations ?? false;
   const installmentRecords = options?.installmentRecords;
   const { transactions, categories, accounts, recurringTransactions, loading } = useFinancialData();
@@ -441,8 +445,8 @@ export const useReportsData = (
 
   // Category spend shares Budget's rule, including a marked return.
   const categoryChartData = useMemo<CategoryData[]>(
-    () => buildCategoryChartData(filteredTransactions, categories, budgetMultiplierFor(period)),
-    [filteredTransactions, categories, periodType, period],
+    () => buildCategoryChartData(filteredTransactions, categories, period, budgetRules),
+    [filteredTransactions, categories, periodType, period, budgetRules],
   );
 
   // Données pour les transactions récurrentes
@@ -977,9 +981,10 @@ export const useReportsData = (
     return buildCategoryChartData(
       secondaryFilteredTransactions,
       categories,
-      budgetMultiplierFor(period),
+      period,
+      budgetRules,
     );
-  }, [useSecondary, categoryChartData, secondaryFilteredTransactions, categories, periodType, period]);
+  }, [useSecondary, categoryChartData, secondaryFilteredTransactions, categories, periodType, period, budgetRules]);
 
   const secondaryIncomeAnalysisComputed = useIncomeAnalysis(useSecondary ? secondaryFilteredTransactions : []);
   const secondaryIncomeAnalysis = useSecondary ? secondaryIncomeAnalysisComputed : incomeAnalysis;

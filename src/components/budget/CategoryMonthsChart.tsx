@@ -10,6 +10,7 @@ export interface CategoryMonth {
   actual: number;
   /** Still-to-come scheduled charges falling in this month. */
   forecast: number;
+  cap?: number | null;
   kind: "past" | "current" | "future";
 }
 
@@ -71,7 +72,7 @@ export function CategoryMonthsChart({
   const scale = useMemo(() => {
     const peak = Math.max(
       ...months.map((m) => Math.max(0, m.actual) + Math.max(0, m.forecast)),
-      cap ?? 0,
+      ...months.map(m => m.cap ?? cap ?? 0),
       0,
     );
     return peak > 0 ? peak : 1;
@@ -83,7 +84,8 @@ export function CategoryMonthsChart({
   // than the 0 the bar is drawn at. Only the geometry floors at zero — a bar
   // has no downward direction here.
   const activeTotal = active ? active.actual + active.forecast : 0;
-  const overCap = cap != null && cap > 0 && activeTotal > cap;
+  const activeCap = active?.cap === undefined ? cap : active.cap;
+  const overCap = activeCap != null && activeCap > 0 && activeTotal > activeCap;
 
   const hatch = `repeating-linear-gradient(135deg, ${color} 0 3px, transparent 3px 7px)`;
 
@@ -117,10 +119,10 @@ export function CategoryMonthsChart({
           className={cn("text-[12.5px]", overCap ? "text-neg font-[550]" : "text-fg-dim")}
         >
           {money(activeTotal)}
-          {cap != null && cap > 0 && (
+          {activeCap != null && activeCap > 0 && (
             <>
               {" / "}
-              {money(cap)}
+              {money(activeCap)}
             </>
           )}
         </span>
@@ -129,13 +131,12 @@ export function CategoryMonthsChart({
       <div className="relative" style={{ height: BAR_H }}>
         {/* The cap, drawn behind the bars so a bar that crosses it reads as
             crossing it rather than being cut by it. */}
-        {cap != null && cap > 0 && cap <= scale && (
-          <div
-            className="absolute inset-x-0 border-t border-dashed border-line pointer-events-none"
-            style={{ bottom: `${(cap / scale) * 100}%` }}
-            aria-hidden
-          />
-        )}
+        <div className="absolute inset-0 flex gap-[5px] pointer-events-none" aria-hidden>
+          {months.map(m => {
+            const monthCap = m.cap === undefined ? cap : m.cap;
+            return <div key={m.key} className="relative flex-1">{monthCap != null && monthCap > 0 && <div className="absolute inset-x-0 border-t border-dashed border-line" style={{ bottom: `${monthCap / scale * 100}%` }} />}</div>;
+          })}
+        </div>
 
         <div className="absolute inset-0 flex items-end gap-[5px]">
           {months.map((m, i) => {

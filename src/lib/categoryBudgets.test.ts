@@ -42,7 +42,7 @@ describe('category budget periods', () => {
   it('can budget one month without creating a base budget', () => {
     const rules = [rule('dec', '2026-12-01', '2026-12-01', 900)];
     expect(budgetForYear(null, rules, 2026)).toBe(900);
-    expect(budgetForPeriod(null, rules, new Date(2026, 0, 1), new Date(2026, 10, 31))).toBeNull();
+    expect(budgetForPeriod(null, rules, new Date(2026, 0, 1), new Date(2026, 10, 30))).toBeNull();
   });
 
   it('uses the later start when two rules have the same specificity', () => {

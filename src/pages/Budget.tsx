@@ -1,3 +1,6 @@
+import { CategoryBudgetPeriodsModal } from '@/components/budget/CategoryBudgetPeriodsModal';
+import { useCategoryBudgetPeriods } from '@/hooks/useCategoryBudgetPeriods';
+import { budgetForPeriod, resolveMonthlyBudget, rulesForCategory } from '@/lib/categoryBudgets';
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -459,6 +462,7 @@ interface BudgetCardProps {
   onToggleExpand: () => void;
   onEditBudget: (s: CategoryStats) => void;
   onEditCategory: (cat: Category) => void;
+  onEditPeriods: (cat: Category) => void;
   onDelete: (id: string) => void;
   onNavigateToTransactions: (categoryId: string) => void;
   applySuggestion: (id: string, suggested: number) => void;
@@ -478,6 +482,7 @@ function BudgetCard({
   onToggleExpand,
   onEditBudget,
   onEditCategory,
+  onEditPeriods,
   onDelete,
   onNavigateToTransactions,
   applySuggestion,
@@ -689,6 +694,8 @@ function BudgetCard({
               <div className="ft-eyebrow mb-2">
                 {t("budget.adjustCap", { defaultValue: "Adjust the cap" })}
               </div>
+              <p className="text-xs text-muted-foreground mb-2">{t('budgetPeriods.baseHint')}</p>
+              <Button variant="outline" size="sm" className="mb-2" onClick={() => onEditPeriods(stat.category)}>{t('budgetPeriods.title')}</Button>
               <CapEditor
                 key={stat.category.id}
                 initial={
@@ -770,6 +777,9 @@ function BudgetCard({
               onClick={() => onEditBudget(stat)}
             >
               {t("budget.editBudget", { defaultValue: "Edit budget" })}
+            </button>
+            <button type="button" className="ft-link" onClick={() => onEditPeriods(stat.category)}>
+              {t('budgetPeriods.title')}
             </button>
             <button
               type="button"
@@ -915,6 +925,7 @@ function BudgetEditSheet({
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          <p className="text-xs text-muted-foreground">{t('budgetPeriods.baseHint')}</p>
           {/* Stepper */}
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground mb-2.5">
@@ -1151,6 +1162,8 @@ const Budget = () => {
   // show, nor vanish while still holding a figure. Repayments and
   // stats-excluded rows are not spending, which is why Salaire — whose only
   // expense is a €1,200 advance being settled — counts as never having spent.
+  const { rules: budgetRules, isLoading: budgetRulesLoading, error: budgetRulesError } = useCategoryBudgetPeriods();
+  const [periodCategory, setPeriodCategory] = useState<Category | null>(null);
   const everSpent = useMemo(() => computeCategoryNets(transactions as any), [transactions]);
 
   // A category earns a budget card by capping something or spending
@@ -1158,12 +1171,12 @@ const Budget = () => {
   // card for it is a permanent 0,00 € row; it moves to the list below and
   // returns here the moment a real expense lands on it.
   const categories = useMemo(
-    () => allCategories.filter((c) => c.budget != null || everSpent.has(c.id)),
-    [allCategories, everSpent],
+    () => allCategories.filter((c) => c.budget != null || budgetRules.some(r => r.category_id === c.id) || everSpent.has(c.id)),
+    [allCategories, everSpent, budgetRules],
   );
   const otherCategories = useMemo(
-    () => allCategories.filter((c) => c.budget == null && !everSpent.has(c.id)),
-    [allCategories, everSpent],
+    () => allCategories.filter((c) => c.budget == null && !budgetRules.some(r => r.category_id === c.id) && !everSpent.has(c.id)),
+    [allCategories, everSpent, budgetRules],
   );
   const { installmentPayments, installmentRecords } = useInstallmentPayments();
   const { debts, scheduledPayments: scheduledDebtPayments } = useDebts();
@@ -1466,13 +1479,14 @@ const Budget = () => {
           key: m.key,
           label: m.label,
           kind: m.kind,
+          cap: resolveMonthlyBudget(cat.budget, rulesForCategory(budgetRules, cat.id), m.key),
           actual: e?.actual[i] ?? 0,
           forecast: e?.forecast[i] ?? 0,
         })),
       );
     }
     return { months: out, trail: TRAIL };
-  }, [transactions, categories, dateOf, forecastCtx, today, dateLocale]);
+  }, [transactions, categories, dateOf, forecastCtx, today, dateLocale, budgetRules]);
 
   // The trailing six complete months, newest first — the shape `monthlyAvg`,
   // `p75` and the suggested cap have always been fed. Sliced off the series
@@ -1557,7 +1571,7 @@ const Budget = () => {
       const used = net + projected;
 
       const monthly = category.budget != null ? Number(category.budget) : null;
-      const periodBudget = monthly != null ? monthly * period.effectiveMonths : null;
+      const periodBudget = budgetForPeriod(category.budget, rulesForCategory(budgetRules, category.id), period.from, period.to);
       const remaining = periodBudget != null ? periodBudget - used : null;
       const pct = periodBudget != null && periodBudget > 0 ? used / periodBudget : 0;
       const status = statusOf(used, periodBudget, period.elapsedFraction);
@@ -1619,6 +1633,7 @@ const Budget = () => {
     projectedByCategory,
     historyByCategory,
     monthlySeries,
+    budgetRules,
     today,
   ]);
 
@@ -2339,6 +2354,7 @@ const Budget = () => {
                 }
                 onEditBudget={startEditingBudget}
                 onEditCategory={startEditingCategory}
+                onEditPeriods={setPeriodCategory}
                 onDelete={handleDelete}
                 onNavigateToTransactions={navigateToTransactions}
                 applySuggestion={applySuggestion}
@@ -2352,6 +2368,8 @@ const Budget = () => {
           )}
         </div>
 
+        {budgetRulesLoading && <p role="status" className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+        {budgetRulesError && <p role="alert" className="text-sm text-destructive">{t('budgetPeriods.loadError')}</p>}
         {/* Special budgets — discrete event/trip envelopes (NYC Trip etc).
             Their transactions are excluded from the category budget grid
             above and counted here instead. */}
@@ -2415,6 +2433,7 @@ const Budget = () => {
       </div>
 
       {/* Modals + sheets */}
+      <CategoryBudgetPeriodsModal open={!!periodCategory} onOpenChange={o => !o && setPeriodCategory(null)} category={periodCategory} anchorMonth={period.from} />
       <SpecialBudgetModal
         isOpen={newSpecialOpen}
         onClose={() => setNewSpecialOpen(false)}
