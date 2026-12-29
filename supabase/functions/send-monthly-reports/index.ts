@@ -14,6 +14,7 @@ import {
 } from "https://esm.sh/date-fns@3.6.0";
 import { enGB, fr } from "https://esm.sh/date-fns@3.6.0/locale";
 import { type EmailLang, normalizeLang, tr } from "../_shared/emailI18n.ts";
+import { BUDGET_RULE_COLUMNS, budgetForRange } from "../_shared/categoryBudgets.ts";
 import { ACCOUNT_FX_COLUMNS, totalBase, valueAccount } from "../_shared/accountValue.ts";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 
@@ -663,6 +664,13 @@ const handler = async (req: Request): Promise<Response> => {
           .select('id, name, budget')
           .eq('user_id', userPref.user_id);
 
+        // Budgets by period: the cap for this report's window is the sum of
+        // the effective monthly caps it covers.
+        const { data: budgetRules } = await supabaseAdmin
+          .from('category_budget_periods')
+          .select(BUDGET_RULE_COLUMNS)
+          .eq('user_id', userPref.user_id);
+
         // Fetch special (event/trip) budgets — surfaced on their own,
         // scoped to the period window below.
         const { data: specialBudgetsRaw } = await supabaseAdmin
@@ -703,7 +711,7 @@ const handler = async (req: Request): Promise<Response> => {
           catMap.set(cat.id, {
             name: cat.name,
             spent: catNets.get(cat.id)?.net ?? 0,
-            budget: (cat as any).budget || null,
+            budget: budgetForRange((cat as any).budget, (budgetRules ?? []) as any, cat.id, monthStart.toISOString().split('T')[0], monthEnd.toISOString().split('T')[0]) || null,
           });
         }
 

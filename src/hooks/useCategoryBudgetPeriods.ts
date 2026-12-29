@@ -1,11 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import {
-  monthKeyOf,
-  resolveMonthlyBudget,
-  type CategoryBudgetRule,
-} from '@/lib/categoryBudgets';
+import { type CategoryBudgetRule } from '@/lib/categoryBudgets';
 
 export interface CategoryBudgetPeriodInput {
   category_id: string;
@@ -84,50 +80,15 @@ export function useCategoryBudgetPeriods() {
   });
 
   const copyMutation = useMutation({
-    mutationFn: async ({ categoryId, baseBudget, sourceYear, targetYear }: CopyBudgetYearInput) => {
-      if (!user) throw new Error('User not authenticated');
-      if (sourceYear === targetYear) throw new Error('Source and target years must differ');
-
-      const { data, error } = await supabase
-        .from('category_budget_periods')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('category_id', categoryId);
+    mutationFn: async ({ categoryId, sourceYear, targetYear }: CopyBudgetYearInput) => {
+      // One database call: the twelve caps are copied together or not at all.
+      const { data, error } = await supabase.rpc('copy_category_budget_year', {
+        p_category_id: categoryId,
+        p_source_year: sourceYear,
+        p_target_year: targetYear,
+      });
       if (error) throw error;
-      const existing = (data ?? []).map((row) => ({ ...row, amount: Number(row.amount) })) as CategoryBudgetRule[];
-
-      const targetExactIds = existing
-        .filter((rule) => {
-          const start = monthKeyOf(rule.start_month);
-          const end = rule.end_month ? monthKeyOf(rule.end_month) : null;
-          return start.startsWith(`${targetYear}-`) && start === end;
-        })
-        .map((rule) => rule.id);
-
-      if (targetExactIds.length > 0) {
-        const { error: deleteError } = await supabase
-          .from('category_budget_periods')
-          .delete()
-          .in('id', targetExactIds);
-        if (deleteError) throw deleteError;
-      }
-
-      const rows: CategoryBudgetPeriodInput[] = [];
-      for (let month = 0; month < 12; month += 1) {
-        const sourceMonth = `${sourceYear}-${String(month + 1).padStart(2, '0')}`;
-        const cap = resolveMonthlyBudget(baseBudget, existing, sourceMonth);
-        if (cap == null) continue;
-        const targetMonth = `${targetYear}-${String(month + 1).padStart(2, '0')}-01`;
-        rows.push({ category_id: categoryId, amount: cap, start_month: targetMonth, end_month: targetMonth });
-      }
-
-      if (rows.length > 0) {
-        const { error: insertError } = await supabase.from('category_budget_periods').insert(
-          rows.map((row) => ({ ...row, user_id: user.id })),
-        );
-        if (insertError) throw insertError;
-      }
-      return rows.length;
+      return Number(data ?? 0);
     },
     onSuccess: invalidate,
   });

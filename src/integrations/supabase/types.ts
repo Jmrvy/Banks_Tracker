@@ -1165,6 +1165,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      copy_category_budget_year: {
+        Args: {
+          p_category_id: string
+          p_source_year: number
+          p_target_year: number
+        }
+        Returns: number
+      }
       delete_account_cascade: {
         Args: { p_account_id: string }
         Returns: undefined

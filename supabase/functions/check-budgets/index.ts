@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { startOfMonth, endOfMonth } from "https://esm.sh/date-fns@3.6.0";
 import { netExpenseAmount, netIncomeAmount } from "../_shared/ledgerRules.ts";
+import { BUDGET_RULE_COLUMNS, resolveMonthlyBudget } from "../_shared/categoryBudgets.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -84,8 +85,18 @@ const handler = async (req: Request): Promise<Response> => {
         const { data: categories, error: categoriesError } = await supabaseAdmin
           .from('categories')
           .select('id, name, budget, user_id')
-          .eq('user_id', userPref.user_id)
-          .not('budget', 'is', null);
+          .eq('user_id', userPref.user_id);
+
+        // Period rules override the base budget for the months they cover,
+        // and can cap a category that has no base budget at all.
+        const { data: budgetRules, error: budgetRulesError } = await supabaseAdmin
+          .from('category_budget_periods')
+          .select(BUDGET_RULE_COLUMNS)
+          .eq('user_id', userPref.user_id);
+        if (budgetRulesError) {
+          console.error(`Error fetching budget periods for user ${userPref.user_id}:`, budgetRulesError);
+          continue;
+        }
 
         if (categoriesError || !categories || categories.length === 0) {
           continue;
@@ -93,6 +104,8 @@ const handler = async (req: Request): Promise<Response> => {
 
         // Check each category
         for (const category of categories) {
+          const budget = resolveMonthlyBudget(category.budget, (budgetRules ?? []) as any, category.id, currentMonth);
+          if (budget === null || budget <= 0) continue;
           // Check if alert was already sent for this category this month
           const { data: existingAlert } = await supabaseAdmin
             .from('notification_logs')
@@ -197,8 +210,6 @@ const handler = async (req: Request): Promise<Response> => {
           for (const t of offsetTransfers ?? []) {
             totalSpent -= Math.abs(Number(t.amount) || 0);
           }
-
-          const budget = Number(category.budget);
 
           // Cumulative net spend, so the breach plot matches the total we
           // alert on — marked returns included, not only the expenses.

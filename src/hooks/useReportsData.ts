@@ -174,9 +174,7 @@ function asEngineTx(t: Transaction): EngineTx {
 /** How many monthly caps the selected range covers. A calendar year is 12
  *  and a calendar month is 1; a custom stub is the share of each month it
  *  actually touches, the same denominator Budget uses. */
-function budgetMultiplierFor(period: { from: Date; to: Date }): number {
-  return effectiveMonthsBetween(period.from, period.to);
-}
+
 
 /** Category spend for Analyse. Same rule as Budget: a return reduces the
  *  category only once it is marked `offsets_category`. */

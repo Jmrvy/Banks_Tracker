@@ -19,6 +19,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { netExpenseAmount, netIncomeAmount } from "../_shared/ledgerRules.ts";
+import { BUDGET_RULE_COLUMNS, resolveMonthlyBudget } from "../_shared/categoryBudgets.ts";
 import { ACCOUNT_FX_COLUMNS, totalBase, valueAccount } from "../_shared/accountValue.ts";
 
 const corsHeaders = {
@@ -491,7 +492,8 @@ async function runTool(
     }
 
     case "spending_by_category": {
-      const [{ data: cats, error: catErr }, { data: txs, error: txErr }] = await Promise.all([
+      const [{ data: capRules, error: capErr }, { data: cats, error: catErr }, { data: txs, error: txErr }] = await Promise.all([
+        db.from("category_budget_periods").select(BUDGET_RULE_COLUMNS).eq("user_id", userId),
         db.from("categories").select("id, name, budget, counts_as_savings").eq("user_id", userId),
         db
           .from("transactions")
@@ -504,8 +506,12 @@ async function runTool(
           .lte(dateColumn, input.end)
           .limit(5000),
       ]);
+      if (capErr) throw capErr;
       if (catErr) throw catErr;
       if (txErr) throw txErr;
+      // The cap in force in a given month: a period rule when one covers it,
+      // the base budget otherwise.
+      const capIn = (c: any, m: string) => resolveMonthlyBudget(c.budget, (capRules ?? []) as any, c.id, m);
       const spent = new Map<string, { total: number; count: number; offset: number }>();
       const blank = () => ({ total: 0, count: 0, offset: 0 });
       // category id -> month -> net. Built in the same pass as the totals, so
@@ -559,7 +565,9 @@ async function runTool(
       const months = [...monthsSeen].sort();
       return (cats ?? []).map((c: any) => {
         const row = spent.get(c.id) ?? blank();
-        const cap = c.budget === null ? null : Number(c.budget);
+        // Caps can differ month to month; the one quoted is the cap in force
+        // in the last month of the window.
+        const cap = capIn(c, String(input.end));
         const base = {
           category_id: c.id,
           name: c.name,
@@ -590,7 +598,8 @@ async function runTool(
           ...base,
           by_month,
           months_counted: months.length,
-          months_over: cap === null ? null : months.filter((m) => (by.get(m) ?? 0) > cap).length,
+          months_over: cap === null ? null : months.filter((m) => { const mc = capIn(c, m); return mc !== null && (by.get(m) ?? 0) > mc; }).length,
+          budget_by_month: Object.fromEntries(months.map((m) => [m, capIn(c, m)])),
           max_month: Number(peak.toFixed(2)),
           avg_month: Number(mean.toFixed(2)),
           // What this cap could give up without putting the category over in
@@ -825,6 +834,7 @@ When the user asks for a change you can express as ledger edits, emit a \`propos
 - \`kind: "budget"\` — each change is \`{category_id, monthly_budget}\`. Base the figure on observed spend, not on a round number you like. Set \`transaction_id\` to null on these. A category you leave out of \`changes\` keeps the cap it has; \`monthly_budget: null\` removes its cap altogether.
 - A budget proposal is a claim about the whole envelope, not about one category. The envelope today is \`budget_envelope.monthly_total\` in the context, already totalled for you: quote that number and never re-add the individual caps to get it — adding a dozen figures inside an answer is how you end up stating a total that contradicts the one on the user's dashboard. Work out what it becomes by adding your own changes to it: for each row, proposed cap minus current cap; the envelope after is the given total plus the sum of those differences, and the difference you print must equal that sum. If your "after" minus your "before" does not equal the deltas in your own table, you have made an arithmetic error — recompute before answering. Take the period's earnings from \`search_transactions\` over the same window with no filters, and put both on the same footing: a cap is monthly, so divide that \`income\` by the whole months in the window. Never propose caps you have not compared with what actually comes in.
 - Say what it costs, in \`impact\`: the envelope before, the envelope after, the difference, and a month of income beside them — "envelope 2 795 → 2 795 (unchanged): +180 on Loyer and Abonnements, funded by −180 from Sport and Investissement, against 3 618 a month coming in". When the total is unchanged, say so in those words and name what paid for what. That leftover against income is not spare money: the categories with no cap spend out of it.
+- Budgets can differ by period. Each category has a base cap (base_monthly_budget) and may have dated overrides in budget_periods (from/to are months, to null means open-ended); the most precise one wins: a single month, then a range, then an open-ended rule, then the base. monthly_budget and budget_envelope are the caps in force THIS month. A year's budget is never stored: it is the sum of its twelve monthly caps, so say so when asked about a year and add the months up from budget_periods and the base. A budget proposal changes the base cap only — months covered by a period rule keep that rule, and the user edits period rules on the Budget page; say this whenever a category you touch has budget_periods.
 - The envelope is a ceiling, not a starting point. \`budget_envelope.monthly_total\` is what the user has decided to allow themselves, and a budget proposal MUST NOT come out above it. Every rise is funded, in the same proposal, by decreases that pay for it: pick them from categories with real \`headroom\`, take at most that headroom from any one of them, and make the decreases sum to at least the rises so the new total lands at or below the old one. Show every funding decrease as its own \`diff\` row and its own entry in \`changes\` — a rise whose funding is only described in prose is not funded.
 - \`headroom\` is the first money you may move, and it is computed for you: a cap minus that category's worst month, so taking it cannot put that category over in any month it has already lived through. Never cut a cap below what the category actually spends — that does not save anything, it just moves the alert onto a category that was behaving. If a category has zero headroom it cannot contribute, whatever its name suggests.
 - A category with \`counts_as_savings\` is money being put aside, not money being spent. Its headroom is the last place you look, and taking any of it means the user saves less so they can spend more — which may well be the right trade, but it is theirs to make. Never fund a rise from a savings cap without saying so in the FIRST sentence of \`summary\`, in those terms.
@@ -914,7 +924,8 @@ const handler = async (req: Request): Promise<Response> => {
     // Base context — small enough to inline, enough to answer "what do I
     // have?" without a tool round trip, and it gives the model the ids it
     // needs to call the tools meaningfully.
-    const [accountsRes, categoriesRes, countRes] = await Promise.all([
+    const [capRulesRes, accountsRes, categoriesRes, countRes] = await Promise.all([
+      db.from("category_budget_periods").select(BUDGET_RULE_COLUMNS).eq("user_id", userId),
       db.from("accounts").select(`id, name, bank, account_type, balance, ${ACCOUNT_FX_COLUMNS}`).eq("user_id", userId),
       db.from("categories").select("id, name, budget").eq("user_id", userId).order("name"),
       db
@@ -922,6 +933,10 @@ const handler = async (req: Request): Promise<Response> => {
         .select("id", { count: "exact", head: true })
         .eq("user_id", userId),
     ]);
+
+    const capRules = (capRulesRes.data ?? []) as any[];
+    const thisMonth = new Date().toISOString().slice(0, 7);
+    const capNow = (c: any) => resolveMonthlyBudget(c.budget, capRules, c.id, thisMonth);
 
     const ctx = {
       currency,
@@ -956,7 +971,17 @@ const handler = async (req: Request): Promise<Response> => {
       categories: (categoriesRes.data ?? []).map((c: any) => ({
         id: c.id,
         name: c.name,
-        monthly_budget: c.budget === null ? null : Number(c.budget),
+        // The cap in force this month. `base_monthly_budget` is the default
+        // it falls back to; `budget_periods` are the dated overrides.
+        monthly_budget: capNow(c),
+        base_monthly_budget: c.budget === null ? null : Number(c.budget),
+        ...(capRules.some((r) => r.category_id === c.id)
+          ? {
+              budget_periods: capRules
+                .filter((r) => r.category_id === c.id)
+                .map((r) => ({ from: r.start_month.slice(0, 7), to: r.end_month ? r.end_month.slice(0, 7) : null, monthly_budget: Number(r.amount) })),
+            }
+          : {}),
       })),
       // Totalled here rather than left for the model to add up.
       //
@@ -969,7 +994,7 @@ const handler = async (req: Request): Promise<Response> => {
       // prompt forbids re-deriving it.
       budget_envelope: (() => {
         const caps = (categoriesRes.data ?? [])
-          .map((c: any) => (c.budget === null ? null : Number(c.budget)))
+          .map((c: any) => capNow(c))
           .filter((b: number | null): b is number => b !== null && b > 0);
         return {
           monthly_total: Number(caps.reduce((s: number, b: number) => s + b, 0).toFixed(2)),

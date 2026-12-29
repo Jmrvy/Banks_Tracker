@@ -12,6 +12,7 @@ import {
   AuthCredentials,
 } from '../_shared/api.ts';
 import { LEDGER_COLUMNS, computeCategoryNets } from '../_shared/ledgerRules.ts';
+import { BUDGET_RULE_COLUMNS, budgetForRange, resolveMonthlyBudget } from '../_shared/categoryBudgets.ts';
 
 interface Body extends AuthCredentials {
   period_start?: string;
@@ -41,11 +42,22 @@ Deno.serve(async (req) => {
   }
 
   const categories = cats ?? [];
+
+  const { data: ruleRows, error: ruleErr } = await supabase
+    .from('category_budget_periods')
+    .select(BUDGET_RULE_COLUMNS)
+    .eq('user_id', userId);
+  if (ruleErr) {
+    return errorResponse(500, { code: 'query_failed', message: 'Failed to fetch budget periods', details: ruleErr.message });
+  }
+  const rules = (ruleRows ?? []) as any[];
+  const thisMonth = new Date().toISOString().slice(0, 7);
   let withSpending: (typeof categories[number] & {
     period_spent?: number;
     period_net_spent?: number;
     period_refunded?: number;
     period_offsetting_income?: number;
+    period_budget?: number | null;
     remaining_budget?: number;
   })[] = categories;
 
@@ -79,6 +91,11 @@ Deno.serve(async (req) => {
     withSpending = categories.map(cat => {
       const s = nets.get(cat.id);
       const net = s?.net ?? 0;
+      // With both bounds the cap is the sum of the effective monthly caps
+      // over the window; with one bound only the base budget is known.
+      const periodBudget = body.period_start && body.period_end
+        ? budgetForRange(cat.budget, rules, cat.id, body.period_start, body.period_end)
+        : (cat.budget ? Number(cat.budget) : null);
       return {
         ...cat,
         period_spent: round2(s?.gross ?? 0),
@@ -90,18 +107,29 @@ Deno.serve(async (req) => {
         period_net_spent: round2(net),
         // Likewise signed — a negative remaining budget is an overspend,
         // which is exactly what a caller checking a budget needs to see.
-        remaining_budget: cat.budget ? round2(Number(cat.budget) - net) : null,
+        period_budget: periodBudget,
+        remaining_budget: periodBudget ? round2(periodBudget - net) : null,
       };
     });
   }
 
-  const totalBudget = categories.reduce((s, c) => s + Number(c.budget || 0), 0);
+  // `budget` stays the base cap; this month's effective cap and the period
+  // rules that produce it travel beside it.
+  withSpending = withSpending.map((cat) => ({
+    ...cat,
+    current_month_budget: resolveMonthlyBudget(cat.budget, rules, cat.id, thisMonth),
+    budget_periods: rules
+      .filter((r) => r.category_id === cat.id)
+      .map((r) => ({ start_month: r.start_month, end_month: r.end_month, monthly_budget: Number(r.amount) })),
+  }));
+
+  const totalBudget = categories.reduce((s, c) => s + Number(resolveMonthlyBudget(c.budget, rules, c.id, thisMonth) || 0), 0);
 
   return successResponse({
     data: withSpending,
     summary: {
       total_categories: categories.length,
-      categories_with_budget: categories.filter(c => c.budget && Number(c.budget) > 0).length,
+      categories_with_budget: categories.filter(c => Number(resolveMonthlyBudget(c.budget, rules, c.id, thisMonth) || 0) > 0).length,
       total_monthly_budget: round2(totalBudget),
     },
   });
