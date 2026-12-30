@@ -1836,7 +1836,7 @@ const Budget = () => {
       "Category",
       "Color",
       "Icon",
-      "Monthly budget",
+      "Base monthly budget",
       "Period budget",
       "Spent",
       "Projected",

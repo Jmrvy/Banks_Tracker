@@ -8,7 +8,7 @@ import { format, startOfMonth, endOfMonth, differenceInDays, subMonths, subYears
 import { fr } from "date-fns/locale";
 import { parseLocalDate, getTxDate } from "@/lib/dateUtils";
 import { filterByPeriod, computePeriodStats, statsForRange, computeInitialBalance, signedGlobalAmount, realNetChange, categorySpendAmount, participatesInCategorySpend, type EngineTx } from "@/lib/reportsEngine";
-import { effectiveMonthsBetween, resolvePeriodRange, priorPeriodRange } from "@/lib/periodUtils";
+import { resolvePeriodRange, priorPeriodRange } from "@/lib/periodUtils";
 import {
   lastScheduledInstallment,
   paymentsLeft,
@@ -170,11 +170,6 @@ function asEngineTx(t: Transaction): EngineTx {
     transfer_fee: t.transfer_fee,
   };
 }
-
-/** How many monthly caps the selected range covers. A calendar year is 12
- *  and a calendar month is 1; a custom stub is the share of each month it
- *  actually touches, the same denominator Budget uses. */
-
 
 /** Category spend for Analyse. Same rule as Budget: a return reduces the
  *  category only once it is marked `offsets_category`. */

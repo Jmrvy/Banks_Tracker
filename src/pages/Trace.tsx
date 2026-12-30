@@ -16,6 +16,8 @@ import { useFinancialData } from "@/hooks/useFinancialData";
 import { useUserPreferences } from "@/hooks/useUserPreferences";
 import { supabase } from "@/integrations/supabase/client";
 import { getTxDate } from "@/lib/dateUtils";
+import { useCategoryBudgetPeriods } from "@/hooks/useCategoryBudgetPeriods";
+import { resolveMonthlyBudget, rulesForCategory } from "@/lib/categoryBudgets";
 
 interface ActivityRow {
   id: string;
@@ -34,8 +36,18 @@ interface ActivityRow {
  */
 function useRadar() {
   const { t } = useTranslation();
-  const { transactions, categories } = useFinancialData();
+  const { transactions, categories: baseCategories } = useFinancialData();
+  const { rules: budgetRules } = useCategoryBudgetPeriods();
   const { formatCurrency, preferences } = useUserPreferences();
+  // The radar is about this month, so each category carries the cap in
+  // force this month — a period rule when one covers it, the base otherwise.
+  const categories = useMemo(() => {
+    const now = new Date();
+    return baseCategories.map((c) => ({
+      ...c,
+      budget: resolveMonthlyBudget(c.budget, rulesForCategory(budgetRules, c.id), now),
+    }));
+  }, [baseCategories, budgetRules]);
 
   return useMemo(() => {
     const cards: { id: string; title: string; sub: string; body: string; action: string; query: string }[] = [];

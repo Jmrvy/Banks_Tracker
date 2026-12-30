@@ -237,9 +237,14 @@ export function CategoryBudgetPeriodsModal({ open, onOpenChange, category, ancho
       });
       setSummaryYear(copyTarget);
     } catch (error) {
+      const detail = describeError(error);
       toast({
         title: t('common.error', { defaultValue: 'Error' }),
-        description: describeError(error),
+        description: detail.includes('budget_copy_requires_twelve_caps')
+          ? t('budgetPeriods.copyNeedsTwelve', {
+              defaultValue: 'Every month of the source year needs a cap before it can be copied.',
+            })
+          : detail,
         variant: 'destructive',
       });
     }

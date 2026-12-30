@@ -18,6 +18,8 @@ import { useSavingsGoals } from '@/hooks/useSavingsGoals';
 import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useDateFnsLocale } from '@/hooks/useDateFnsLocale';
 import { useTrace } from '@/contexts/TraceContext';
+import { useCategoryBudgetPeriods } from '@/hooks/useCategoryBudgetPeriods';
+import { budgetForPeriod, resolveMonthlyBudget, rulesForCategory } from '@/lib/categoryBudgets';
 import { TraceMark } from '@/components/trace/TraceMark';
 import {
   Home,
@@ -121,6 +123,7 @@ export const CommandPalette = () => {
   const { open, setOpen, togglePalette, closePalette } = useCommandPalette();
   const navigate = useNavigate();
   const { accounts, transactions, categories, recurringTransactions } = useFinancialData();
+  const { rules: budgetRules } = useCategoryBudgetPeriods();
   const { debts, scheduledPayments: scheduledDebtPayments } = useDebts();
   const { installmentPayments } = useInstallmentPayments();
   const { goals } = useSavingsGoals();
@@ -436,11 +439,6 @@ export const CommandPalette = () => {
     // still has a sensible bar.
     const start = effectiveQuery.dateRange.start;
     const end = effectiveQuery.dateRange.end;
-    const months = Math.max(
-      1,
-      (end.getFullYear() - start.getFullYear()) * 12 + (end.getMonth() - start.getMonth()) + 1
-    );
-
     return candidates
       .map((cat) => {
         const txs = transactions.filter(
@@ -461,8 +459,17 @@ export const CommandPalette = () => {
           0
         );
         const projectedSpend = projectedByCategoryMap.get(cat.id) ?? 0;
-        const monthlyBudget = cat.budget && cat.budget > 0 ? Number(cat.budget) : null;
-        const expectedBudget = monthlyBudget !== null ? monthlyBudget * months : null;
+        // Whole months, as before, but each month brings its own cap.
+        const catRules = rulesForCategory(budgetRules, cat.id);
+        const capNow = resolveMonthlyBudget(cat.budget, catRules, end);
+        const monthlyBudget = capNow && capNow > 0 ? capNow : null;
+        const rangeBudget = budgetForPeriod(
+          cat.budget,
+          catRules,
+          new Date(start.getFullYear(), start.getMonth(), 1),
+          new Date(end.getFullYear(), end.getMonth() + 1, 0),
+        );
+        const expectedBudget = rangeBudget && rangeBudget > 0 ? rangeBudget : null;
         const pctUsed = expectedBudget !== null && expectedBudget > 0 ? spent / expectedBudget : null;
         const pctForecast =
           expectedBudget !== null && expectedBudget > 0
@@ -496,7 +503,7 @@ export const CommandPalette = () => {
         const bp = (effectiveQuery.forecasted ? b.pctForecast : b.pctUsed) ?? -1;
         return bp - ap;
       });
-  }, [effectiveQuery, categories, transactions, matchPredicate, projectedByCategoryMap]);
+  }, [effectiveQuery, categories, transactions, matchPredicate, projectedByCategoryMap, budgetRules]);
 
   // Average stats over the queried period: total / day / week / month.
   const averageStats = useMemo<AverageStats | null>(() => {

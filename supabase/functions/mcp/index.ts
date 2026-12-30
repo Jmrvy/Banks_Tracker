@@ -88,17 +88,87 @@ var list_accounts_default = defineTool({
 
 // src/lib/mcp/tools/list-categories.ts
 import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@0.25.1";
+
+// src/lib/categoryBudgets.ts
+import {
+  addMonths,
+  differenceInCalendarDays,
+  endOfMonth,
+  getDaysInMonth,
+  startOfMonth
+} from "npm:date-fns@^3.6.0";
+function monthKeyOf(value) {
+  if (typeof value === "string") return value.slice(0, 7);
+  const y = value.getFullYear();
+  const m = String(value.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+function specificity(rule) {
+  if (rule.end_month && monthKeyOf(rule.end_month) === monthKeyOf(rule.start_month)) return 3;
+  if (rule.end_month) return 2;
+  return 1;
+}
+function resolveMonthlyBudget(baseBudget, rules, month) {
+  const key = monthKeyOf(month);
+  const candidates = rules.filter((rule) => {
+    const start = monthKeyOf(rule.start_month);
+    const end = rule.end_month ? monthKeyOf(rule.end_month) : null;
+    return start <= key && (end === null || key <= end);
+  });
+  if (candidates.length === 0) return baseBudget;
+  const winner = [...candidates].sort((a, b) => {
+    const specificityDelta = specificity(b) - specificity(a);
+    if (specificityDelta !== 0) return specificityDelta;
+    const startDelta = monthKeyOf(b.start_month).localeCompare(monthKeyOf(a.start_month));
+    if (startDelta !== 0) return startDelta;
+    const aEnd = a.end_month ? monthKeyOf(a.end_month) : "9999-12";
+    const bEnd = b.end_month ? monthKeyOf(b.end_month) : "9999-12";
+    const endDelta = aEnd.localeCompare(bEnd);
+    if (endDelta !== 0) return endDelta;
+    const updatedDelta = (b.updated_at ?? b.created_at ?? "").localeCompare(
+      a.updated_at ?? a.created_at ?? ""
+    );
+    if (updatedDelta !== 0) return updatedDelta;
+    return b.id.localeCompare(a.id);
+  })[0];
+  return Number(winner.amount);
+}
+function rulesForCategory(rules, categoryId) {
+  return rules.filter((rule) => rule.category_id === categoryId);
+}
+
+// src/lib/mcp/tools/list-categories.ts
 var list_categories_default = defineTool2({
   name: "list_categories",
   title: "List categories",
-  description: "List the signed-in user's spending categories and their optional monthly budget.",
+  description: "List the signed-in user's spending categories. `budget` is the base monthly cap, `current_month_budget` the cap in force this month, and `budget_periods` the dated overrides (a single month beats a range, which beats an open-ended rule, which beats the base). A year's budget is the sum of its twelve monthly caps.",
   inputSchema: {},
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (_input, ctx) => {
     if (!ctx.isAuthenticated()) return unauthenticated();
-    const { data, error } = await supabaseForUser(ctx).from("categories").select("id, name, color, budget").order("name");
+    const db = supabaseForUser(ctx);
+    const [{ data, error }, { data: ruleRows, error: ruleError }] = await Promise.all([
+      db.from("categories").select("id, name, color, budget").order("name"),
+      db.from("category_budget_periods").select("id, category_id, amount, start_month, end_month, created_at, updated_at")
+    ]);
     if (error) return fail(error.message);
-    return ok({ categories: data ?? [] });
+    if (ruleError) return fail(ruleError.message);
+    const rules = (ruleRows ?? []).map((r) => ({ ...r, amount: Number(r.amount) }));
+    const now = /* @__PURE__ */ new Date();
+    return ok({
+      categories: (data ?? []).map((c) => {
+        const own = rulesForCategory(rules, c.id);
+        return {
+          ...c,
+          current_month_budget: resolveMonthlyBudget(c.budget === null ? null : Number(c.budget), own, now),
+          budget_periods: own.map((r) => ({
+            start_month: r.start_month,
+            end_month: r.end_month,
+            monthly_budget: r.amount
+          }))
+        };
+      })
+    });
   }
 });
 

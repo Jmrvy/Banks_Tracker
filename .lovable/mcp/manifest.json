@@ -35,7 +35,7 @@
       {
         "name": "list_categories",
         "title": "List categories",
-        "description": "List the signed-in user's spending categories and their optional monthly budget.",
+        "description": "List the signed-in user's spending categories. `budget` is the base monthly cap, `current_month_budget` the cap in force this month, and `budget_periods` the dated overrides (a single month beats a range, which beats an open-ended rule, which beats the base). A year's budget is the sum of its twelve monthly caps.",
         "annotations": {
           "readOnlyHint": true,
           "idempotentHint": true,
